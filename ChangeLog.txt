@@ -1,7 +1,10 @@
 Change Log
 
-== RedbirdPy 0.5.0 (v2026, House Finch), Qianqian Fang <q.fang at neu.edu> ==
+== RedbirdPy 0.6.0 (v2026, House Finch), Qianqian Fang <q.fang at neu.edu> ==
 
+ 2026-10-31 [2be8292] [release] bump redbirdpy to 0.6.0
+ 2026-10-26 [5350458] [bug] _runforward_mc: default elemprop to one tissue label when cfg has neither seg nor elemprop
+ 2026-10-26 [cdadb43] [feat] runforward: Monte Carlo Jacobians follow the sd table through cfg['sdmap'], refs fangq/mcx#275
  2026-10-25 [c1a4ce5] [bug] always return Jext["dcoeff"], empty for CW, as rbrunforward.m does
  2026-10-25 [54a64f9] [doc] README: pip install redbirdpy and the [mc] extra
  2026-10-22 [e65112b] [doc] correct the MC Jacobian description, note the Jacobian order fix and pmcx on macOS

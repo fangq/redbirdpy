@@ -39,7 +39,7 @@
 
 ## What's New
 
-RedbirdPy v0.5.0 (v2026, House Finch) is bundled with the MCX/MCX-CL/MMC v2026 (3.0) release. Since
+RedbirdPy v0.6.0 (v2026, House Finch) is bundled with the MCX/MCX-CL/MMC v2026 (3.0) release. Since
 v0.2.0, it has gained
 
 * Monte Carlo forward solvers and adjoint Jacobians: setting `cfg["nphoton"]` routes
