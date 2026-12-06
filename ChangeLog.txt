@@ -1,5 +1,12 @@
 Change Log
 
+== RedbirdPy 0.6.1 (v2026, House Finch), Qianqian Fang <q.fang at neu.edu> ==
+
+ 2026-12-06 [1a0e016] [feat] ray sources and detectors (srctype/dettype 'ray'), as redbird's rbsrc2bc
+ 2026-12-06 [de2d934] [bug] jac: exact nodal mua kernel (was a quarter split of the element kernel, ~10% off)
+ 2026-12-06 [2545b26] [bug] _traceline: re-express the barycentric coordinates in each new tet
+ 2026-11-01 [540183a] [doc] README and ChangeLog: the version is 0.6.0, not 0.5.0; add the commits since the last ChangeLog update
+
 == RedbirdPy 0.6.0 (v2026, House Finch), Qianqian Fang <q.fang at neu.edu> ==
 
  2026-10-31 [2be8292] [release] bump redbirdpy to 0.6.0
