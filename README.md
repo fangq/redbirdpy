@@ -312,7 +312,7 @@ The forward solver uses a dictionary with the following fields:
 |-------|------|-------------|
 | `seg` | (Ne,) int | Element labels for segmentation |
 | `omega` | float or dict | Angular frequency (rad/s), 0 for CW |
-| `srctype` | str | Source type: `'pencil'`, `'planar'`, `'pattern'`, `'fourier'` |
+| `srctype` | str | Source type: `'pencil'`, `'planar'`, `'pattern'`, `'fourier'`, `'ray'` |
 | `srcparam1` | (4,) float | Wide-field source parameter 1 |
 | `srcparam2` | (4,) float | Wide-field source parameter 2 |
 | `srcpattern` | (Nx, Ny) or (Nx, Ny, Np) | Pattern source data |
@@ -370,6 +370,7 @@ Redbird supports wide-field illumination patterns for spatially-modulated imagin
 | `'planar'` | Uniform rectangular illumination |
 | `'pattern'` | User-defined 2D/3D pattern array |
 | `'fourier'` | Fourier-basis spatial frequencies |
+| `'ray'` | Collimated beam from each `srcpos` along `srcdir`: isotropic sources of density mu_s' exp(-mu_tr l) along it (Haskell 1994), up to `cfg.raylen` (mm), else to where the density falls to `cfg.raythreshold` (default 1e-3) |
 
 ### Configuration Example
 
@@ -398,6 +399,20 @@ cfg = {
 ### Wide-Field Detectors
 
 Configure similarly using `dettype`, `detparam1`, `detparam2`, `detpattern`.
+
+### Ray Sources and Detectors
+
+`'ray'` (as redbird's `rbsrc2bc`) models each collimated beam as a line of isotropic sources from
+`srcpos` along `srcdir` with density mu_s' exp(-mu_tr l), mu_tr = mu_a + mu_s' of the bulk at the first
+wavelength; the integrals of the nodal basis along it are exact. Without `cfg.raylen`, the ray ends where
+the density falls to `cfg.raythreshold` (default 1e-3). `dettype='ray'` with `detdir` works the same way.
+
+```python
+cfg['srctype'] = 'ray'
+cfg['srcpos'] = np.array([[20, 20, 0], [40, 20, 0]])
+cfg['srcdir'] = np.array([[0.3, 0.1, 1], [-0.2, 0.3, 1]])   # one per ray, or one for all
+cfg['raylen'] = 20                                           # optional, mm
+```
 
 ---
 

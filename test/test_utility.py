@@ -1024,5 +1024,66 @@ class TestFemnz(unittest.TestCase):
         self.assertEqual(len(rows), len(cols))
 
 
+
+@unittest.skipUnless(HAS_ISO2MESH, "iso2mesh not available")
+class TestRaySource(unittest.TestCase):
+    """cfg.srctype/dettype 'ray': collimated beams as isotropic sources of
+    density mu_s' exp(-mu_tr l); the nodal basis reproduces constants and linear
+    functions, so the weights' sum and first moment are exact integrals"""
+
+    def _cfg(self, **kw):
+        node, face, elem = i2m.meshabox([0, 0, 0], [60, 60, 30], 5)
+        cfg = {
+            "node": node,
+            "elem": elem,
+            "face": face,
+            "seg": np.ones(elem.shape[0], dtype=int),
+            "prop": np.array([[0, 0, 1, 1], [0.01, 1.0, 0, 1.37]]),
+            "srctype": "ray",
+            "srcpos": np.array([[20.3, 20.6, 0.0], [40.2, 30.4, 0.0]]),
+            "srcdir": np.array([[0.3, 0.1, 1.0], [-0.2, 0.3, 1.0]]),
+            "detpos": np.array([[30.0, 30.0, 30.0]]),
+            "detdir": np.array([0, 0, -1.0]),
+            "omega": 0,
+        }
+        cfg.update(kw)
+        return cfg
+
+    def test_ray_weights_are_exact_integrals(self):
+        cfg, _ = utility.meshprep(self._cfg(raylen=20.0))
+        w = np.asarray(cfg["widesrc"])
+        self.assertEqual(w.shape, (cfg["node"].shape[0], 2))
+        musp, mutr, lmax = 1.0, 1.01, 20.0
+        a0 = musp / mutr * (1 - np.exp(-mutr * lmax))                       # int musp e^{-mutr l}
+        a1 = musp * (1 - np.exp(-mutr * lmax) * (1 + mutr * lmax)) / mutr ** 2  # int l musp e^{-mutr l}
+        node = np.asarray(cfg["node"])[:, :3]
+        for s in range(2):
+            p0 = cfg["srcpos0"][s, :3]
+            d = cfg["srcdir"][s, :3] / np.linalg.norm(cfg["srcdir"][s, :3])
+            assert_allclose(w[:, s].sum(), a0, rtol=1e-10)
+            assert_allclose(node.T @ w[:, s], a0 * p0 + a1 * d, rtol=1e-9)
+
+    def test_ray_default_length_from_threshold(self):
+        cfg, _ = utility.meshprep(self._cfg(srcdir=np.array([0, 0, 1.0]), raythreshold=0.05))
+        lmax = -np.log(0.05) / 1.01                                         # inside the 30 mm slab
+        assert_allclose(np.asarray(cfg["widesrc"]).sum(axis=0), (1.0 / 1.01) * (1 - 0.05), rtol=1e-10)
+        self.assertLess(lmax, 30)
+
+    def test_ray_detector_forward(self):
+        cfg = self._cfg(srctype="pencil", srcpos=np.array([[30.0, 30.0, 0.0]]), srcdir=np.array([0, 0, 1.0]),
+                        dettype="ray", detpos=np.array([[30.2, 30.4, 30.0]]), detdir=np.array([0, 0, -1.0]))
+        cfg, sd = utility.meshprep(cfg)
+        self.assertIn("widedet", cfg)
+        from redbirdpy import forward
+        detval, _ = forward.runforward(cfg, sd=sd)
+        self.assertTrue(np.all(np.isfinite(detval)) and np.all(np.asarray(detval) > 0))
+
+    def test_ray_requires_direction(self):
+        cfg = self._cfg()
+        del cfg["srcdir"]
+        with self.assertRaises(ValueError):
+            utility.meshprep(cfg)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

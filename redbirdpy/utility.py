@@ -394,6 +394,16 @@ def src2bc(cfg: dict, isdet: bool = False) -> dict:
             cfg[out_key] = _lineseg2rhs(positions, cfg)
             cfg[pos_key] = np.zeros((0, 3))
             return cfg
+        # ray sources/detectors: a collimated beam from each position along srcdir/detdir
+        raytype = cfg.get("dettype" if isdet else "srctype", "pencil")
+        if raytype == "ray":
+            dir_key = "detdir" if isdet else "srcdir"
+            if dir_key not in cfg or cfg[dir_key] is None:
+                raise ValueError("cfg.%s='ray' requires cfg.%s" % ("dettype" if isdet else "srctype", dir_key))
+            cfg[posbk_key] = positions
+            cfg[out_key] = _rayseg2rhs(positions, np.atleast_2d(cfg[dir_key]), cfg)
+            cfg[pos_key] = np.zeros((0, 3))
+            return cfg
 
     # Determine field names based on source vs detector
     if not isdet:
@@ -798,6 +808,74 @@ def _lineseg2rhs(linesegs: np.ndarray, cfg: dict) -> np.ndarray:
         widesrc = -1j * omega * mu0_mm * widesrc
 
     return widesrc.T  # store as (Nn x Ns) per redbirdpy convention
+
+
+def _rayseg2rhs(positions: np.ndarray, dirs: np.ndarray, cfg: dict) -> np.ndarray:
+    """
+    Build the RHS of ray sources/detectors (cfg.srctype/dettype 'ray', as
+    redbird's rbsrc2bc): a collimated beam from each position along its
+    direction, modeled as isotropic sources of density mu_s' * exp(-mu_tr * l)
+    (Haskell et al. 1994, eq 2.4.5; mu_tr = mu_a + mu_s' of the bulk at the
+    first wavelength), up to cfg.raylen, else to where the density falls to
+    cfg.raythreshold (default 1e-3, with the smallest mu_tr of the wavelengths).
+    The integral of each basis function is exact: the barycentric coordinates
+    are linear along the ray in each element, which holds one interval of it.
+
+    Returns an (Nn x Ns) ndarray.
+    """
+    from .property import getbulk
+
+    if isinstance(cfg.get("bulk"), dict) and ("epsilon" in cfg["bulk"] or "sigma" in cfg["bulk"]):
+        raise ValueError("ray sources are for diffuse light, not MWT")
+    bk = getbulk(cfg)
+    bks = [np.asarray(v, dtype=float).ravel() for v in (bk.values() if isinstance(bk, dict) else [bk])]
+    musp = [b[1] * (1 - b[2]) for b in bks]
+    mutr = [b[0] + m for b, m in zip(bks, musp)]
+    amp, rate = musp[0], mutr[0]
+    if cfg.get("raylen") is not None:
+        lmax = float(np.asarray(cfg["raylen"]).ravel()[0])
+    else:
+        lmax = -np.log(float(cfg.get("raythreshold", 1e-3))) / min(mutr)
+
+    node = np.asarray(cfg["node"], dtype=float)[:, :3]
+    elem = np.asarray(cfg["elem"])[:, :4].astype(int) - 1
+    x = node[elem]
+    Ti = np.linalg.inv(np.stack([x[:, 1] - x[:, 0], x[:, 2] - x[:, 0], x[:, 3] - x[:, 0]], axis=2))
+
+    def bary(p):
+        lam = np.einsum("eij,ej->ei", Ti, p - x[:, 0])
+        return np.c_[1 - lam.sum(axis=1), lam]
+
+    positions = np.atleast_2d(positions)[:, :3].astype(float)
+    if dirs.shape[0] == 1:
+        dirs = np.repeat(dirs, positions.shape[0], axis=0)
+    dirs = dirs[:, :3] / np.linalg.norm(dirs[:, :3], axis=1, keepdims=True)
+
+    widesrc = np.zeros((node.shape[0], positions.shape[0]))
+    for s in range(positions.shape[0]):
+        p1 = positions[s]
+        b1, b2 = bary(p1), bary(p1 + dirs[s] * lmax)
+        db = b2 - b1
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = -b1 / db
+        tin = np.where(db > 1e-14, t, 0).max(axis=1).clip(0, 1)
+        tout = np.where(db < -1e-14, t, 1).min(axis=1).clip(0, 1)
+        ok = (tout > tin) & ~((np.abs(db) <= 1e-14) & (b1 < 0)).any(axis=1)
+        tin, tout, b1o, dbo = tin[ok], tout[ok], b1[ok], db[ok]
+        zin = lmax * tin
+        dl = lmax * (tout - tin)
+        bin_ = b1o + tin[:, None] * dbo
+        bout = b1o + tout[:, None] * dbo
+        xr = rate * dl
+        small = np.abs(xr) < 1e-3
+        A = np.where(small, dl * (1 - xr / 2 + xr * xr / 6 - xr ** 3 / 24), -np.expm1(-xr) / rate)
+        B = np.where(small, dl * dl * (0.5 - xr / 3 + xr * xr / 8 - xr ** 3 / 30), A / rate - dl * np.exp(-xr) / rate)
+        contrib = (amp * np.exp(-rate * zin))[:, None] * (bin_ * A[:, None] + (bout - bin_) * (B / dl)[:, None])
+        np.add.at(widesrc[:, s], elem[ok], contrib)
+
+    if "srcweight" in cfg and np.atleast_1d(cfg["srcweight"]).size == positions.shape[0]:
+        widesrc = widesrc * np.atleast_1d(cfg["srcweight"]).reshape(1, -1)
+    return widesrc
 
 
 def _traceline(p1: np.ndarray, p2: np.ndarray, cfg: dict) -> np.ndarray:
