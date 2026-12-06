@@ -401,6 +401,31 @@ class TestJac(unittest.TestCase):
 
         self.assertIsNotNone(Jmua_n)
 
+    def test_jac_node_matches_finite_differences(self):
+        """the nodal Jacobian is the derivative for node-based mua (interpolated
+        linearly by the forward model): raise mua at a few nodes, compare"""
+        cfg0 = create_test_cfg()
+        nn = cfg0["node"].shape[0]
+        cfg0["prop"] = np.tile([0.01, 1, 0, 1.37], (nn, 1)).astype(float)
+        cfg0["omega"] = 2 * np.pi * 1e8
+        cfg, sd = utility.meshprep(dict(cfg0))
+        y0, phi = forward.runforward(cfg, sd=sd)
+        Jn, _ = forward.jac(sd, phi, cfg["deldotdel"], cfg["elem"], cfg["evol"])
+        center = np.mean(cfg0["node"][:, :3], axis=0)
+        ball = np.argsort(np.linalg.norm(cfg0["node"][:, :3] - center, axis=1))[:8]
+        cfg1 = dict(cfg0)
+        cfg1["prop"] = cfg0["prop"].copy()
+        cfg1["prop"][ball, 0] += 1e-5
+        cfg1, _ = utility.meshprep(cfg1)
+        y1, _ = forward.runforward(cfg1, sd=sd)
+        act = sd[:, 2] == 1 if sd.shape[1] >= 3 else np.ones(len(sd), bool)
+        src = sd[act, 0].astype(int)
+        det = sd[act, 1].astype(int)
+        ns = np.atleast_2d(cfg0["srcpos"]).shape[0]
+        dy = (np.asarray(y1) - np.asarray(y0)).reshape(-1, ns)[det - ns, src]
+        pred = Jn[:, ball].sum(axis=1) * 1e-5
+        self.assertLess(np.max(np.abs(pred - dy)) / np.max(np.abs(dy)), 0.03)
+
 
 class TestRunforward(unittest.TestCase):
     """Test forward.runforward function."""
