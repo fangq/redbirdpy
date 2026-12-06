@@ -8,6 +8,10 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.7", "3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    env:
+      # the scipy wheels of Python 3.7/3.8 bundle OpenBLAS 0.3.17/0.3.18, whose kernel choice on newer
+      # runner CPUs crashes SuperLU (splu in femsolve); use the Haswell kernels there
+      OPENBLAS_CORETYPE: ${{ (matrix.python-version == '3.7' || matrix.python-version == '3.8') && 'Haswell' || '' }}
 
     steps:
       - uses: actions/checkout@v4
