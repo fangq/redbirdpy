@@ -184,6 +184,46 @@ class TestMWTLineSource(unittest.TestCase):
         cfg, _ = utility.meshprep(cfg)
         self.assertTrue(np.max(np.abs(cfg["widesrc"])) > 0)
 
+    def test_line_weights_are_exact_integrals(self):
+        # regression: the tracer must re-express the barycentric coordinates in
+        # each new tet (the shared face nodes have other local positions there);
+        # reference: per tet, the interval of the line where all barycentric
+        # coordinates are >= 0, integrating the (linear) basis exactly
+        p1, p2 = np.array([12.3, 17.1, 3.0]), np.array([26.9, 21.4, 37.0])
+        cfg = {
+            "node": self.node,
+            "face": self.face,
+            "elem": self.elem,
+            "seg": np.ones(self.elem.shape[0], dtype=int),
+            "srcpos": np.array([np.r_[p1, p2]]),
+            "detpos": np.array([[10, 10, 0, 10, 10, 40]]),
+            "prop": np.array([[0, 0, 1, 1], [0.01, 1, 0, 1.37]]),
+            "omega": 0,
+        }
+        cfg, _ = utility.meshprep(cfg)
+        w = np.asarray(cfg["widesrc"])[:, 0]
+        node = np.asarray(self.node)[:, :3]
+        elem = np.asarray(self.elem)[:, :4].astype(int) - 1
+        x = node[elem]
+        Ti = np.linalg.inv(np.stack([x[:, 1] - x[:, 0], x[:, 2] - x[:, 0], x[:, 3] - x[:, 0]], axis=2))
+
+        def bary(p):
+            lam = np.einsum("eij,ej->ei", Ti, p - x[:, 0])
+            return np.c_[1 - lam.sum(1), lam]
+
+        b1, b2 = bary(p1), bary(p2)
+        db = b2 - b1
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = -b1 / db
+        tin = np.where(db > 1e-14, t, 0).max(1).clip(0, 1)
+        tout = np.where(db < -1e-14, t, 1).min(1).clip(0, 1)
+        ok = (tout > tin) & ~((np.abs(db) <= 1e-14) & (b1 < 0)).any(1)
+        tm = 0.5 * (tin + tout)
+        contrib = (np.linalg.norm(p2 - p1) * (tout - tin))[:, None] * (b1 + tm[:, None] * db)
+        ref = np.zeros(len(node))
+        np.add.at(ref, elem[ok], contrib[ok])
+        assert_allclose(w, ref, atol=1e-9)
+
     def test_dot_line_source_works(self):
         # DOT regression: same line source for the diffusion equation
         cfg = {

@@ -877,9 +877,16 @@ def _traceline(p1: np.ndarray, p2: np.ndarray, cfg: dict) -> np.ndarray:
 
         e_next = int(facenb[e - 1, kmin])
         pcur = pcur + tmin * dirvec
-        barycur = baryexit
         lrem = lrem - tmin
         e = e_next
+        if e > 0:
+            # re-express the barycentric coordinates in the new tet's local node
+            # order: the shared face nodes sit at different local positions in
+            # the two tets (as redbird's rbsrc2bc does)
+            verts = cfg["node"][elem[e - 1, :4] - 1, :3].T
+            barycur = np.linalg.solve(np.vstack([verts, np.ones((1, 4))]), np.append(pcur, 1.0))
+        else:
+            barycur = baryexit
 
     return rowvec
 
