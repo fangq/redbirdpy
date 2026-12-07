@@ -49,6 +49,12 @@ from .utility import sdmap, meshinterp
 from .property import updateprop, extinction
 
 
+# runrecon's own options, not passed to runforward
+_RECON_OPTIONS = {"maxiter", "lambda_", "tol", "reform", "report", "prior", "method", "lsqrmaxit", "lsqrtol",
+                  "sdcoupling", "sdfirst", "sdprior", "sdweight", "solverflag", "rfcw", "sd", "lmat", "ltl",
+                  "return_jacobian"}
+
+
 def runrecon(
     cfg: dict,
     recon: dict,
@@ -201,6 +207,10 @@ def runrecon(
     # Determine if using dual mesh
     dual_mesh = "node" in recon and "elem" in recon and "mapid" in recon
 
+    # the options runforward gets: not the reconstruction's own (maxiter and tol would
+    # otherwise become the iterative linear solver's, as rbrunrecon passes only solverflag)
+    fwdopt = {k: v for k, v in kwargs.items() if k not in _RECON_OPTIONS}
+
     # Main iteration loop
     for iteration in range(maxiter):
         t_start = time.time()
@@ -224,7 +234,7 @@ def runrecon(
             sd=sd,
             rfcw=rfcw,
             return_jacobian=True,
-            **kwargs,
+            **fwdopt,
         )
 
         # ratiometric (fNIRS) data support: when recon["isratio"] is set, the
